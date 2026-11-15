@@ -38,6 +38,7 @@ const apiKeysSchema = z.object({
   openAi: z.string().max(500).default(""),
   anthropic: z.string().max(500).default(""),
   googleGenerativeAi: z.string().max(500).default(""),
+  xai: z.string().max(500).default(""),
 });
 
 const requestIdSchema = z.uuid();
@@ -93,9 +94,11 @@ const apiKeyUpdateSchema = z.object({
   openAi: z.string().max(500).default(""),
   anthropic: z.string().max(500).default(""),
   googleGenerativeAi: z.string().max(500).default(""),
+  xai: z.string().max(500).default(""),
   clearOpenAi: z.boolean().optional(),
   clearAnthropic: z.boolean().optional(),
   clearGoogle: z.boolean().optional(),
+  clearXai: z.boolean().optional(),
 });
 
 export const parseApiKeyUpdate = (value: unknown) => {

@@ -75,6 +75,7 @@ export const colors = {
     gpt: "#14A27F",
     claude: "#F39C12",
     gemini: "#FF6F61",
+    grok: "#8B5CF6",
   },
 } as const;
 

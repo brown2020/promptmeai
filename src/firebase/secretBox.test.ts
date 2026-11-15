@@ -26,14 +26,29 @@ describe("secretBox", () => {
 describe("mergeStoredKeys", () => {
   it("keeps saved keys when a field is blank and encrypts replacements", () => {
     const next = mergeStoredKeys(
-      { openAi: "enc:old", anthropic: "enc:anth", googleGenerativeAi: "" },
-      { openAi: "", anthropic: " new ", googleGenerativeAi: "", clearGoogle: true },
+      { openAi: "enc:old", anthropic: "enc:anth", googleGenerativeAi: "", xai: "enc:x" },
+      {
+        openAi: "",
+        anthropic: " new ",
+        googleGenerativeAi: "",
+        xai: "",
+        clearGoogle: true,
+      },
       (plain) => `enc:${plain}`
     );
     expect(next).toEqual({
       openAi: "enc:old",
       anthropic: "enc:new",
       googleGenerativeAi: "",
+      xai: "enc:x",
     });
+  });
+
+  it("encrypts a new xAI key and clears it on request", () => {
+    const empty = { openAi: "", anthropic: "", googleGenerativeAi: "", xai: "" };
+    const saved = mergeStoredKeys(empty, { ...empty, xai: " xai-key " }, (plain) => `enc:${plain}`);
+    expect(saved.xai).toBe("enc:xai-key");
+    const cleared = mergeStoredKeys(saved, { ...empty, clearXai: true }, (plain) => `enc:${plain}`);
+    expect(cleared.xai).toBe("");
   });
 });

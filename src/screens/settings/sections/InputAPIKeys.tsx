@@ -13,6 +13,7 @@ const emptyKeys = (): APIKeys => ({
   openAi: "",
   anthropic: "",
   googleGenerativeAi: "",
+  xai: "",
 });
 
 const hasSavedKey = (value: string | undefined) =>
@@ -37,6 +38,7 @@ const InputAPIKeys = () => {
               clearOpenAi: true,
               clearAnthropic: true,
               clearGoogle: true,
+              clearXai: true,
             }
           : apiKeys
       );
@@ -88,6 +90,14 @@ const InputAPIKeys = () => {
           value={apiKeys.googleGenerativeAi}
           placeholder={placeholder(hasSavedKey(profile.APIKeys.googleGenerativeAi))}
           onChange={(e) => changeApiKeyHandler("googleGenerativeAi", e.target.value)}
+        />
+        <Input
+          title="xAI"
+          type="password"
+          autoComplete="off"
+          value={apiKeys.xai}
+          placeholder={placeholder(hasSavedKey(profile.APIKeys.xai))}
+          onChange={(e) => changeApiKeyHandler("xai", e.target.value)}
         />
       </div>
       <div className="flex flex-wrap gap-3">

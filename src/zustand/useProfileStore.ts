@@ -16,6 +16,7 @@ export type APIKeys = {
   openAi: string;
   anthropic: string;
   googleGenerativeAi: string;
+  xai: string;
 };
 
 export interface ProfileType {
@@ -43,6 +44,7 @@ const defaultProfile: ProfileType = {
     openAi: "",
     anthropic: "",
     googleGenerativeAi: "",
+    xai: "",
   },
 };
 

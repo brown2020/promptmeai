@@ -1,11 +1,11 @@
 # Prompt.me AI (`promptmeai`)
 
-Send one prompt to three models and compare the answers as they stream. Sign in, pay with platform credits or your own provider keys, keep comparison history, and buy credits with Stripe. Live site: [prompt.me](https://prompt.me/).
+Send one prompt to four models and compare the answers as they stream. Sign in, pay with platform credits or your own provider keys, keep comparison history, and buy credits with Stripe. Live site: [prompt.me](https://prompt.me/).
 
 ## Features
 
-- Three models, defined in `src/constants/modelNames.ts`: GPT-6.1 Sol (`gpt-6.1-sol`, OpenAI), Claude Opus 5.5 (`claude-opus-5-5`, Anthropic), and Gemini 4 Argon (`gemini-4-argon`, Google). Older saved answers still display under their original model name.
-- Streaming through the Vercel AI SDK (`streamText` and `@ai-sdk/rsc`) in `src/actions/generateActions.ts`. Each comparison fans out to all three models. Leaving the chat cancels the provider call.
+- Four models, defined in `src/constants/modelNames.ts`: GPT-6.1 Sol (`gpt-6.1-sol`, OpenAI Responses API), Claude Opus 5.5 (`claude-opus-5-5`, Anthropic), Gemini 4 Argon (`gemini-4-argon`, Google), and Grok 4.7 (`grok-4.7`, xAI Responses API via `@ai-sdk/xai`). No temperature, top-p, top-k, penalty, stop, or tool-choice settings are sent, so Opus 5.5 and Grok 4.7 get none of the parameters they reject. Grok uses its default reasoning effort (high). Older saved answers still display under their original model name.
+- Streaming through the Vercel AI SDK (`streamText` and `@ai-sdk/rsc`) in `src/actions/generateActions.ts`. Each comparison fans out to all four models. Leaving the chat cancels the provider call.
 - Credits mode reserves the estimated cost before the provider call and refunds unused credits after the stream. Bring-your-own-key mode loads provider keys on the server. Those keys are encrypted at rest when `API_KEYS_ENCRYPTION_KEY` is set, and that mode fails closed when it is not.
 - Auth: Google popup, email/password, and email link (`/loginfinish`). The Firebase ID token is stored in an HttpOnly cookie. Email/password accounts get the starting credits after the address is verified. Account deletion removes chats, profile, and the sign-in; Stripe keeps its own payment records.
 - Chat history with pin, search, and delete. Transcripts live on a nested document so the sidebar does not download them.
@@ -25,7 +25,7 @@ Versions are the ranges in `package.json`.
 | Styling | Tailwind CSS | ^4.3.4 |
 | State | Zustand | ^5.0.16 |
 | Auth and data | Firebase client, firebase-admin | ^13.2.0, ^14.5.0 |
-| AI | `ai`, OpenAI, Anthropic, Google, `@ai-sdk/rsc` | ai ^7.0.162 |
+| AI | `ai`, OpenAI, Anthropic, Google, xAI, `@ai-sdk/rsc` | ai ^7.0.162 |
 | Payments | Stripe, React Stripe.js | stripe ^23.1.0 |
 | Markdown | react-markdown, remark-gfm, rehype-sanitize, rehype-raw | — |
 | Tests | Vitest | ^5.1.0 |
@@ -101,6 +101,7 @@ Copy `.env.example` to `.env.local`. Never commit real values. Names only are li
 | `ANTHROPIC_API_KEY` | Platform credits for Claude |
 | `GOOGLE_GENERATIVE_AI_API_KEY` | Platform credits for Gemini |
 | `GOOGLE_GENERATIVE_AI_BASE_URL` | Optional Gemini base URL passed into the provider client |
+| `XAI_API_KEY` | Platform credits for Grok |
 | `API_KEYS_ENCRYPTION_KEY` | 32-byte base64 key. Unset makes bring-your-own-key mode fail closed. |
 | `STRIPE_SECRET_KEY` | PaymentIntents. Unset makes checkout and grant actions fail when called. |
 | `STRIPE_WEBHOOK_SECRET` | Optional. Unset makes `POST /api/stripe/webhook` return 503. |

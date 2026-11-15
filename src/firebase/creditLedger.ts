@@ -104,6 +104,7 @@ export async function ensureUserProfile(
         openAi: "",
         anthropic: "",
         googleGenerativeAi: "",
+        xai: "",
       },
     });
     transaction.set(markerRef, {

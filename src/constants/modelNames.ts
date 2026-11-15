@@ -1,6 +1,6 @@
 import { APIKeys } from "@/zustand/useProfileStore";
 
-type ProviderId = "openai" | "google" | "anthropic";
+type ProviderId = "openai" | "google" | "anthropic" | "xai";
 
 type ModelConfig = {
   label: string;
@@ -31,6 +31,13 @@ export const MODEL_CONFIG = {
     modelId: "gemini-4-argon",
     apiKeyProp: "googleGenerativeAi",
     envKey: "GOOGLE_GENERATIVE_AI_API_KEY",
+  },
+  "grok-4.7": {
+    label: "Grok 4.7",
+    provider: "xai",
+    modelId: "grok-4.7",
+    apiKeyProp: "xai",
+    envKey: "XAI_API_KEY",
   },
 } as const satisfies Record<string, ModelConfig>;
 

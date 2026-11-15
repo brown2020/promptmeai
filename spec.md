@@ -4,7 +4,7 @@ What the app does today. Engineering rules live in [`AGENTS.md`](./AGENTS.md). N
 
 ## Promise
 
-One prompt goes to three models at once. Their answers stream side by side so a person can compare quality, tone, speed, and correctness without three tabs.
+One prompt goes to four models at once. Their answers stream side by side so a person can compare quality, tone, speed, and correctness without four tabs.
 
 ## Who it is for
 
@@ -16,7 +16,7 @@ Prompt.me AI is a Next.js App Router app. Most screens are client components. Se
 
 ### Comparison
 
-- Models, in `src/constants/modelNames.ts`: GPT-6.1 Sol (`gpt-6.1-sol`), Claude Opus 5.5 (`claude-opus-5-5`), Gemini 4 Argon (`gemini-4-argon`).
+- Models, in `src/constants/modelNames.ts`: GPT-6.1 Sol (`gpt-6.1-sol`), Claude Opus 5.5 (`claude-opus-5-5`), Gemini 4 Argon (`gemini-4-argon`), Grok 4.7 (`grok-4.7`, xAI Responses API). GPT and Grok go through their providers' Responses APIs. No sampling, penalty, stop, or tool-choice settings are sent, which keeps Opus 5.5 and Grok 4.7 within the parameters they accept.
 - `ChatInput` calls `continueConversation` once per model. Responses stream with `streamText` and `@ai-sdk/rsc`.
 - Output is capped at 8,192 tokens. Prompt text sent to a model is capped at 100,000 characters, and that same slice is what credit math uses.
 - Stop, or leaving the chat, aborts the provider request.

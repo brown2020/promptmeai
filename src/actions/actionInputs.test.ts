@@ -1,9 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls = vi.hoisted(() => ({
   verifyAuth: vi.fn(async () => "user-a"),
   hasCreditsAvailable: vi.fn(async () => true),
   createOpenAI: vi.fn(),
+  createXai: vi.fn(),
+  createAnthropic: vi.fn(),
   retrieve: vi.fn(),
   grantCatalogCredits: vi.fn(),
   watchCancellation: vi.fn((_uid: string, _id: string, _onCancel: () => void) => () => undefined),
@@ -12,8 +14,9 @@ const calls = vi.hoisted(() => ({
     openAi: "stored-key",
     anthropic: "stored-anthropic",
     googleGenerativeAi: "stored-google",
+    xai: "stored-xai",
   })),
-  streamText: vi.fn((_options: { abortSignal: AbortSignal }) => ({
+  streamText: vi.fn((_options: { abortSignal: AbortSignal } & Record<string, unknown>) => ({
     textStream: new ReadableStream<string>({ start: (c) => c.close() }),
   })),
 }));
@@ -35,6 +38,8 @@ vi.mock("@/zustand/useProfileStore", () => ({
   UsageMode: { Credits: "CREDITS", ApiKeys: "API_KEYS" },
 }));
 vi.mock("@ai-sdk/openai", () => ({ createOpenAI: calls.createOpenAI }));
+vi.mock("@ai-sdk/xai", () => ({ createXai: calls.createXai }));
+vi.mock("@ai-sdk/anthropic", () => ({ createAnthropic: calls.createAnthropic }));
 vi.mock("@/firebase/apiKeys", () => ({
   loadDecryptedApiKeys: calls.loadDecryptedApiKeys,
 }));
@@ -96,11 +101,12 @@ describe("continueConversation input contract", () => {
 
 describe("stored API keys", () => {
   it("ignores client-supplied keys and uses the decrypted profile keys", async () => {
-    calls.createOpenAI.mockReturnValueOnce(() => ({}));
+    calls.createOpenAI.mockReturnValueOnce({ responses: () => ({}) });
     await continueConversation(prompt, "gpt-6.1-sol", {
       openAi: "client-sent",
       anthropic: "client-sent",
       googleGenerativeAi: "client-sent",
+      xai: "client-sent",
     });
     expect(calls.loadDecryptedApiKeys).toHaveBeenCalledWith("user-a");
     expect(calls.createOpenAI).toHaveBeenCalledWith({ apiKey: "stored-key" });
@@ -122,7 +128,7 @@ describe("stopping a generation", () => {
   const requestId = "0b6c8e0e-6a65-4d8f-9a37-3c2f1f0f3b11";
 
   it("aborts the provider stream when the user's stop arrives", async () => {
-    calls.createOpenAI.mockReturnValueOnce(() => ({}));
+    calls.createOpenAI.mockReturnValueOnce({ responses: () => ({}) });
     vi.stubEnv("OPENAI_API_KEY", "test-key");
     await continueConversation(prompt, "gpt-6.1-sol", UsageMode.Credits, requestId);
     expect(calls.watchCancellation).toHaveBeenCalledWith("user-a", requestId, expect.any(Function));
@@ -146,6 +152,77 @@ describe("stopping a generation", () => {
     await cancelGeneration(requestId);
     expect(calls.verifyAuth).toHaveBeenCalledOnce();
     expect(calls.requestCancellation).toHaveBeenCalledWith("user-a", requestId);
+  });
+});
+
+describe("provider requests", () => {
+  const rejectedByGrokOrOpus = [
+    "temperature",
+    "topP",
+    "topK",
+    "presencePenalty",
+    "frequencyPenalty",
+    "stopSequences",
+    "toolChoice",
+  ];
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("sends GPT-6.1 Sol through the OpenAI Responses API", async () => {
+    const responses = vi.fn(() => ({}));
+    calls.createOpenAI.mockReturnValueOnce({ responses });
+    vi.stubEnv("OPENAI_API_KEY", "openai-env");
+    await continueConversation(prompt, "gpt-6.1-sol", UsageMode.Credits);
+    expect(calls.createOpenAI).toHaveBeenCalledWith({ apiKey: "openai-env" });
+    expect(responses).toHaveBeenCalledWith("gpt-6.1-sol");
+  });
+
+  it("sends Grok 4.7 to the xAI Responses API with XAI_API_KEY in credits mode", async () => {
+    const responses = vi.fn(() => ({}));
+    calls.createXai.mockReturnValueOnce({ responses });
+    vi.stubEnv("XAI_API_KEY", "xai-env");
+    await continueConversation(prompt, "grok-4.7", UsageMode.Credits);
+    expect(calls.createXai).toHaveBeenCalledWith({ apiKey: "xai-env" });
+    expect(responses).toHaveBeenCalledWith("grok-4.7");
+    const options = calls.streamText.mock.calls[0][0];
+    for (const setting of rejectedByGrokOrOpus) {
+      expect(options).not.toHaveProperty(setting);
+    }
+  });
+
+  it("uses the caller's stored xAI key in API-key mode", async () => {
+    const responses = vi.fn(() => ({}));
+    calls.createXai.mockReturnValueOnce({ responses });
+    await continueConversation(prompt, "grok-4.7", {
+      openAi: "",
+      anthropic: "",
+      googleGenerativeAi: "",
+      xai: "client-sent",
+    });
+    expect(calls.createXai).toHaveBeenCalledWith({ apiKey: "stored-xai" });
+    expect(calls.hasCreditsAvailable).not.toHaveBeenCalled();
+  });
+
+  it("fails before calling xAI when XAI_API_KEY is unset", async () => {
+    vi.stubEnv("XAI_API_KEY", "");
+    await expect(
+      continueConversation(prompt, "grok-4.7", UsageMode.Credits)
+    ).rejects.toThrow("Missing environment variable for Grok 4.7: XAI_API_KEY");
+    expect(calls.createXai).not.toHaveBeenCalled();
+    expect(calls.streamText).not.toHaveBeenCalled();
+  });
+
+  it("sends Claude Opus 5.5 without sampling settings or a forced tool choice", async () => {
+    calls.createAnthropic.mockReturnValueOnce(() => ({}));
+    vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-env");
+    await continueConversation(prompt, "claude-opus-5-5", UsageMode.Credits);
+    expect(calls.createAnthropic).toHaveBeenCalledWith({ apiKey: "anthropic-env" });
+    const options = calls.streamText.mock.calls[0][0];
+    for (const setting of rejectedByGrokOrOpus) {
+      expect(options).not.toHaveProperty(setting);
+    }
   });
 });
 

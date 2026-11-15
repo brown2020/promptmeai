@@ -100,6 +100,7 @@ const ChatInput = () => {
                 openAi: "",
                 anthropic: "",
                 googleGenerativeAi: "",
+                xai: "",
               },
           requestIdRef.current
         );

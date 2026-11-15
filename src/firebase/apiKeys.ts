@@ -12,12 +12,14 @@ export type ApiKeyUpdate = APIKeys & {
   clearOpenAi?: boolean;
   clearAnthropic?: boolean;
   clearGoogle?: boolean;
+  clearXai?: boolean;
 };
 
 const emptyKeys = (): APIKeys => ({
   openAi: "",
   anthropic: "",
   googleGenerativeAi: "",
+  xai: "",
 });
 
 const storedKeys = (value: unknown): APIKeys => {
@@ -27,6 +29,7 @@ const storedKeys = (value: unknown): APIKeys => {
     anthropic: typeof record.anthropic === "string" ? record.anthropic : "",
     googleGenerativeAi:
       typeof record.googleGenerativeAi === "string" ? record.googleGenerativeAi : "",
+    xai: typeof record.xai === "string" ? record.xai : "",
   };
 };
 
@@ -49,6 +52,7 @@ export function mergeStoredKeys(
       incoming.clearGoogle,
       current.googleGenerativeAi
     ),
+    xai: field(incoming.xai, incoming.clearXai, current.xai),
   };
 }
 
@@ -92,6 +96,7 @@ export async function loadDecryptedApiKeys(uid: string): Promise<APIKeys> {
       current.googleGenerativeAi,
       key
     ),
+    xai: await resolveField(uid, "xai", current.xai, key),
   };
 }
 

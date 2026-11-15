@@ -6,6 +6,7 @@ const PROVIDER_COLORS = {
   gpt: "bg-[#14A27F]/[0.15]",
   claude: "bg-[#F39C12]/[0.15]",
   gemini: "bg-[#FF6F61]/[0.15]",
+  grok: "bg-[#8B5CF6]/[0.15]",
 } as const;
 
 /**
@@ -18,6 +19,7 @@ export const getModelColorByLabel = (label: string): string => {
   if (lowerLabel.includes("gpt")) return PROVIDER_COLORS.gpt;
   if (lowerLabel.includes("claude")) return PROVIDER_COLORS.claude;
   if (lowerLabel.includes("gemini")) return PROVIDER_COLORS.gemini;
+  if (lowerLabel.includes("grok")) return PROVIDER_COLORS.grok;
 
   return "bg-transparent";
 };

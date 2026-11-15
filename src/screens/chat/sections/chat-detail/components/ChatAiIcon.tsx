@@ -10,6 +10,7 @@ const iconColor = (aiModel: string): string => {
   if (model.includes("gpt")) return "bg-[#14A27F]";
   if (model.includes("gemini")) return "bg-[#FF6F61]";
   if (model.includes("claude")) return "bg-[#F39C12]";
+  if (model.includes("grok")) return "bg-[#8B5CF6]";
   return "bg-gray-500";
 };
 

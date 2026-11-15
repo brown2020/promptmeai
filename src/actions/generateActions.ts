@@ -8,6 +8,7 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { APIKeys, UsageMode } from "@/zustand/useProfileStore";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createAnthropic } from "@ai-sdk/anthropic";
+import { createXai } from "@ai-sdk/xai";
 import { loadDecryptedApiKeys } from "@/firebase/apiKeys";
 import { verifyAuth } from "@/firebase/firebaseAdmin";
 import {
@@ -62,7 +63,7 @@ function getModel(modelName: ModelName, apiKeys: APIKeys | UsageMode.Credits) {
 
   switch (config.provider) {
     case "openai":
-      return createOpenAI({ apiKey })(config.modelId);
+      return createOpenAI({ apiKey }).responses(config.modelId);
     case "google":
       return createGoogleGenerativeAI({
         apiKey,
@@ -70,6 +71,8 @@ function getModel(modelName: ModelName, apiKeys: APIKeys | UsageMode.Credits) {
       })(config.modelId);
     case "anthropic":
       return createAnthropic({ apiKey })(config.modelId);
+    case "xai":
+      return createXai({ apiKey }).responses(config.modelId);
   }
 }
 
