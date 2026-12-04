@@ -18,11 +18,11 @@ describe("firebase-admin jose pin", () => {
     const pkg = JSON.parse(readFileSync("package.json", "utf8"));
     const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
 
-    expect(pkg.overrides.minimatch).toBe("^11.0.4");
-    expect(pkg.overrides.glob).toBe("^14.0.3");
+    expect(pkg.overrides.minimatch).toBe("^11.0.10");
+    expect(pkg.overrides.glob).toBe("^14.0.7");
     expect(pkg.overrides["@firebase/firestore"]["@grpc/grpc-js"]).toBe("^1.14.7");
-    expect(lock.packages["node_modules/minimatch"].version).toBe("11.0.4");
-    expect(lock.packages["node_modules/glob"].version).toBe("14.0.3");
+    expect(lock.packages["node_modules/minimatch"].version).toBe("11.0.10");
+    expect(lock.packages["node_modules/glob"].version).toBe("14.0.7");
     expect(lock.packages["node_modules/@grpc/grpc-js"].version).toBe("1.14.7");
   });
 });
