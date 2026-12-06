@@ -1,9 +1,9 @@
 /* global process, Buffer */
 // Signed-in UI gate on the deployed Vercel preview: real Firebase Auth, real
 // login form, real server actions. The app has no session-protected API
-// routes, so the server side is covered through the pages that depend on it:
-// /settings only shows credits after the ensureProfile server action passes
-// verifyAuth() against the HttpOnly session cookie.
+// routes; its auth boundary is verifyAuth() in server actions, so those are
+// called directly (ids read from this build's chunks) with no session, a
+// forged token, and the real session cookie.
 // Never skips: missing E2E_* secrets fail. Secret values are never logged.
 // Never types a prompt (no AI spend) and never opens /payment-attempt (no Stripe).
 import { test, expect } from "@playwright/test";
@@ -47,6 +47,53 @@ async function firebaseSessionCookies(context) {
   });
 }
 
+let actionIds;
+
+/** Server action ids for this build, read from the client chunks the login page loads. */
+async function serverActionIds(browser) {
+  if (actionIds) return actionIds;
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const scripts = new Set();
+  page.on("response", (res) => {
+    if (res.url().startsWith(base) && res.url().endsWith(".js")) scripts.add(res.url());
+  });
+  await page.goto(base + "/login");
+  await page.locator("#auth-email").waitFor({ timeout: 30_000 });
+  await page.waitForLoadState("networkidle");
+  const ids = {};
+  for (const url of scripts) {
+    const source = await (await fetch(url)).text();
+    for (const m of source.matchAll(/"([0-9a-f]{40,})",\w+\.callServer,[^,]*,\w+\.findSourceMapURL,"(\w+)"\)/g)) ids[m[2]] = m[1];
+  }
+  await context.close();
+  expect(Object.keys(ids), "server action ids found in the login page chunks").toEqual(
+    expect.arrayContaining(["ensureProfile", "establishSession"])
+  );
+  actionIds = ids;
+  return ids;
+}
+
+/** Calls a server action the way the Next client does, with an optional Cookie header. */
+async function callServerAction(id, args, cookie) {
+  const res = await fetch(base + "/settings", {
+    method: "POST",
+    headers: {
+      "Next-Action": id,
+      Accept: "text/x-component",
+      "Content-Type": "text/plain;charset=UTF-8",
+      ...(cookie ? { Cookie: cookie } : {}),
+    },
+    body: JSON.stringify(args),
+    redirect: "manual",
+  });
+  return { status: res.status, body: await res.text(), setCookie: res.headers.get("set-cookie") };
+}
+
+// A thrown server action answers 500 with an error row; a successful one answers 200 without it.
+const rejected = (r) => r.status === 500 && /^\d+:E\{"digest"/m.test(r.body);
+const accepted = (r) => r.status === 200 && !/^\d+:E\{/m.test(r.body);
+
 test.beforeAll(() => {
   expect(base, "PREVIEW_URL is not set").not.toBe("");
   const missing = ["E2E_EMAIL", "E2E_PASSWORD"].filter((k) => !process.env[k]?.trim());
@@ -73,6 +120,19 @@ test.describe("signed out", () => {
       await context.close();
     });
   }
+
+  test("establishSession server action rejects an invalid ID token and sets no cookie", async ({ browser }) => {
+    const { establishSession } = await serverActionIds(browser);
+    const res = await callServerAction(establishSession, ["not-a-firebase-id-token"]);
+    expect(rejected(res), `establishSession answered ${res.status}`).toBe(true);
+    expect(res.setCookie).toBeNull();
+  });
+
+  test("ensureProfile server action rejects a caller with no session cookie", async ({ browser }) => {
+    const { ensureProfile } = await serverActionIds(browser);
+    const res = await callServerAction(ensureProfile, []);
+    expect(rejected(res), `ensureProfile answered ${res.status}`).toBe(true);
+  });
 });
 
 test.describe("signed in", () => {
@@ -83,6 +143,7 @@ test.describe("signed in", () => {
   let serverErrors;
 
   test.beforeAll(async ({ browser }) => {
+    await serverActionIds(browser);
     context = await browser.newContext();
     await context.addCookies([consentCookie()]);
     page = await context.newPage();
@@ -92,9 +153,27 @@ test.describe("signed in", () => {
       if (m.type() === "error") consoleErrors.push(m.text());
     });
     page.on("pageerror", (e) => consoleErrors.push(`pageerror: ${e.message}`));
+    const started = Date.now();
+    timeline = [];
+    const label = (req) => {
+      const action = req.headers()["next-action"];
+      const name = action && Object.entries(actionIds || {}).find(([, id]) => id === action)?.[0];
+      return `${req.method()} ${new URL(req.url()).pathname}${action ? ` action=${name || action.slice(0, 8)}` : ""}`;
+    };
+    const tracked = (req) => req.url().startsWith(base) && (req.headers()["next-action"] || req.url().includes("/api/auth/"));
+    page.on("request", (req) => {
+      if (tracked(req)) timeline.push(`${Date.now() - started}ms sent ${label(req)}`);
+    });
+    page.on("requestfinished", async (req) => {
+      if (tracked(req)) timeline.push(`${Date.now() - started}ms done ${label(req)} ${(await req.response())?.status()}`);
+    });
+    page.on("requestfailed", (req) => {
+      if (tracked(req)) timeline.push(`${Date.now() - started}ms failed ${label(req)} ${req.failure()?.errorText}`);
+    });
   });
 
   let consoleErrors;
+  let timeline;
 
   test.afterEach(async ({}, testInfo) => {
     if (testInfo.status !== testInfo.expectedStatus) {
@@ -105,7 +184,8 @@ test.describe("signed in", () => {
       process.stdout.write(
         `\nDiagnostics for "${testInfo.title}" at ${new URL(page.url()).pathname}\n` +
           `  notices: ${JSON.stringify(notices.map(redact).filter(Boolean))}\n` +
-          consoleErrors.slice(-15).map((m) => `  console: ${redact(m)}\n`).join("")
+          consoleErrors.slice(-15).map((m) => `  console: ${redact(m)}\n`).join("") +
+          timeline.slice(-40).map((t) => `  network: ${t}\n`).join("")
       );
     }
     expect(serverErrors, "5xx responses from the preview").toEqual([]);
@@ -141,6 +221,19 @@ test.describe("signed in", () => {
     await expect(history.locator("tbody tr").first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Sign Out" })).toBeVisible();
     await expect(page.getByText("Failed to load profile")).toHaveCount(0);
+  });
+
+  test("ensureProfile accepts the real session cookie and rejects the same token with a forged signature", async ({ browser }) => {
+    const { ensureProfile } = await serverActionIds(browser);
+    const [session] = await firebaseSessionCookies(context);
+    expect(session, "session cookie after sign-in").toBeTruthy();
+    const [header, payload] = session.value.split(".");
+    const forged = `${header}.${payload}.${Buffer.from("forged-signature").toString("base64url")}`;
+
+    const real = await callServerAction(ensureProfile, [], `${session.name}=${session.value}`);
+    expect(accepted(real), `ensureProfile with the session answered ${real.status}`).toBe(true);
+    const fake = await callServerAction(ensureProfile, [], `${session.name}=${forged}`);
+    expect(rejected(fake), `ensureProfile with a forged token answered ${fake.status}`).toBe(true);
   });
 
   test("/chat on a fresh page load restores the session and shows My Chats and the prompt box", async () => {
