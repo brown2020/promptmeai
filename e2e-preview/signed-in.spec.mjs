@@ -87,9 +87,27 @@ test.describe("signed in", () => {
     await context.addCookies([consentCookie()]);
     page = await context.newPage();
     serverErrors = watchServerErrors(page);
+    consoleErrors = [];
+    page.on("console", (m) => {
+      if (m.type() === "error") consoleErrors.push(m.text());
+    });
+    page.on("pageerror", (e) => consoleErrors.push(`pageerror: ${e.message}`));
   });
 
-  test.afterEach(() => {
+  let consoleErrors;
+
+  test.afterEach(async ({}, testInfo) => {
+    if (testInfo.status !== testInfo.expectedStatus) {
+      // Diagnostics only. The account email and any JWT are redacted.
+      const redact = (s) =>
+        (email ? s.split(email).join("<E2E_EMAIL>") : s).replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, "<JWT>").slice(0, 400);
+      const notices = await page.locator('[role="status"], [role="alert"]').allTextContents().catch(() => []);
+      process.stdout.write(
+        `\nDiagnostics for "${testInfo.title}" at ${new URL(page.url()).pathname}\n` +
+          `  notices: ${JSON.stringify(notices.map(redact).filter(Boolean))}\n` +
+          consoleErrors.slice(-15).map((m) => `  console: ${redact(m)}\n`).join("")
+      );
+    }
     expect(serverErrors, "5xx responses from the preview").toEqual([]);
   });
 
