@@ -99,7 +99,7 @@ Run this before declaring any change done. `npm run lint`, `npm run test`, and `
 ### Non-interactive testing rules
 
 - A focused Vitest suite exists for pure route/proxy and utility logic (`src/**/*.test.ts`). Run `npm run test` when changed logic is covered or should remain covered.
-- CI currently runs the malware IOC scan on push and pull request via `.github/workflows/malware-scan.yml`; it does not yet run lint, typecheck, tests, or build.
+- CI runs the malware IOC scan (`.github/workflows/malware-scan.yml`) and lint, typecheck, tests, React Doctor and build (`.github/workflows/ci.yml`). On each push to `dev`, `.github/workflows/preview-signed-in.yml` waits for that commit's Vercel preview and runs `e2e-preview/signed-in.spec.mjs`: signed-out redirects, the auth server actions called directly, sign-in through the login form with the `E2E_EMAIL`/`E2E_PASSWORD` secrets, signed-in content on `/settings` and `/chat`, and sign-out. It posts the passed count to the `preview-smoke/signed-in` commit status. It never sends a prompt or opens `/payment-attempt`.
 - Never start watch mode (`npm run dev`, `tsc --watch`, `eslint --watch`) during validation.
 - Never launch a headed browser, never require manual login, never wait for human input.
 - `npm run build` needs env vars (Firebase Admin + provider keys are referenced at import time). A local `.env` / `.env.local` already exists; rely on it. If a clean environment lacks them, copy `.env.example` and document that the build could not be fully validated rather than inventing secrets.
