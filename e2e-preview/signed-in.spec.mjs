@@ -1,52 +1,157 @@
-/* global process, URL, indexedDB, localStorage, sessionStorage */
-// Signed-in UI check on the deployed Vercel preview (real Firebase, real
-// login form). Pre-main gate for apps with no signed-in server routes.
-// Never skips: missing E2E_* secrets fail the test. Secrets are never logged.
+/* global process, Buffer */
+// Signed-in UI gate on the deployed Vercel preview: real Firebase Auth, real
+// login form, real server actions. The app has no session-protected API
+// routes, so the server side is covered through the pages that depend on it:
+// /settings only shows credits after the ensureProfile server action passes
+// verifyAuth() against the HttpOnly session cookie.
+// Never skips: missing E2E_* secrets fail. Secret values are never logged.
+// Never types a prompt (no AI spend) and never opens /payment-attempt (no Stripe).
 import { test, expect } from "@playwright/test";
-import { readFileSync } from "node:fs";
 
-const cfg = JSON.parse(readFileSync(new URL("./signed-in.config.json", import.meta.url), "utf8"));
 const base = (process.env.PREVIEW_URL || "").replace(/\/$/, "");
-const required = ["E2E_EMAIL", "E2E_PASSWORD", ...(cfg.requires || [])];
+const email = process.env.E2E_EMAIL?.trim() || "";
+const password = process.env.E2E_PASSWORD || "";
 
-// True when the Firebase JS SDK has a persisted signed-in user (IndexedDB or localStorage).
-async function firebaseUser(page) {
-  return page.evaluate(() => new Promise((resolve) => {
-    for (const store of [localStorage, sessionStorage])
-      for (let i = 0; i < store.length; i++) if (store.key(i)?.startsWith("firebase:authUser:")) return resolve(true);
-    const req = indexedDB.open("firebaseLocalStorageDb");
-    req.onerror = () => resolve(false);
-    req.onsuccess = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains("firebaseLocalStorage")) return resolve(false);
-      const all = db.transaction("firebaseLocalStorage", "readonly").objectStore("firebaseLocalStorage").getAll();
-      all.onsuccess = () => resolve(all.result.some((x) => String(x?.fbase_key || "").startsWith("firebase:authUser:")));
-      all.onerror = () => resolve(false);
-    };
-  })).catch(() => false); // navigation in progress: poll again
+// A declined consent cookie hides the banner (it can cover buttons) without starting analytics.
+const consentCookie = () => ({ name: "CookieConsent", value: "false", url: base });
+
+/** Collects 5xx responses from the preview so any server error fails the check. */
+function watchServerErrors(page) {
+  const errors = [];
+  page.on("response", (res) => {
+    if (res.status() >= 500 && res.url().startsWith(base)) errors.push(`${res.status()} ${new URL(res.url()).pathname}`);
+  });
+  return errors;
 }
 
-test("signs in through the UI and stays signed in after a reload", async ({ page }) => {
-  const missing = required.filter((k) => !process.env[k]?.trim());
-  expect(missing, "required E2E secrets are missing (set them as repo secrets)").toEqual([]);
-  expect(base, "PREVIEW_URL is not set").not.toBe("");
-
-  await page.goto(base + (cfg.loginPath || "/login"));
-  if (cfg.gate) {
-    // Site password gate in front of the app (E2E_SITE_PASSWORD).
-    await page.locator(cfg.gate.passwordSelector || 'input[type="password"]').first().fill(process.env.E2E_SITE_PASSWORD);
-    await page.locator(cfg.gate.submitSelector || 'button[type="submit"]').first().click();
-    await page.waitForLoadState("networkidle");
-    if (cfg.gate.thenGoto) await page.goto(base + cfg.gate.thenGoto);
+function decodeJwtPayload(token) {
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  try {
+    return JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+  } catch {
+    return null;
   }
-  for (const sel of cfg.preClicks || []) await page.locator(sel).first().click();
-  await page.locator(cfg.emailSelector || 'input[type="email"]').first().fill(process.env.E2E_EMAIL);
-  await page.locator(cfg.passwordSelector || 'input[type="password"]').first().fill(process.env.E2E_PASSWORD);
-  await page.locator(cfg.submitSelector || 'button[type="submit"]').first().click();
-  await expect.poll(() => firebaseUser(page), { timeout: 30_000, message: "Firebase user after sign-in" }).toBe(true);
+}
 
-  await page.reload();
-  await expect.poll(() => firebaseUser(page), { timeout: 30_000, message: "Firebase user after reload" }).toBe(true);
-  if (cfg.signedInSelector) await expect(page.locator(cfg.signedInSelector).first()).toBeVisible({ timeout: 20_000 });
-  if (cfg.signedInText) await expect(page.getByText(new RegExp(cfg.signedInText, "i")).first()).toBeVisible({ timeout: 20_000 });
+/** HttpOnly cookies that carry a Firebase ID token for the E2E account. */
+async function firebaseSessionCookies(context) {
+  return (await context.cookies(base)).filter((c) => {
+    if (!c.httpOnly) return false;
+    const payload = decodeJwtPayload(c.value);
+    return (
+      typeof payload?.iss === "string" &&
+      payload.iss.startsWith("https://securetoken.google.com/") &&
+      String(payload.email || "").toLowerCase() === email.toLowerCase()
+    );
+  });
+}
+
+test.beforeAll(() => {
+  expect(base, "PREVIEW_URL is not set").not.toBe("");
+  const missing = ["E2E_EMAIL", "E2E_PASSWORD"].filter((k) => !process.env[k]?.trim());
+  expect(missing, "required E2E secrets are missing (set them as repo secrets)").toEqual([]);
+});
+
+test.describe("signed out", () => {
+  for (const path of ["/chat", "/settings"]) {
+    test(`signed-out visit to ${path} is sent to /login?next=${path}`, async ({ browser }) => {
+      const context = await browser.newContext();
+      await context.addCookies([consentCookie()]);
+      const page = await context.newPage();
+      const serverErrors = watchServerErrors(page);
+
+      await page.goto(base + path);
+      await page.waitForURL((url) => url.pathname === "/login", { timeout: 30_000 });
+      expect(new URL(page.url()).searchParams.get("next")).toBe(path);
+      await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible({ timeout: 20_000 });
+      await expect(page.locator("#auth-email")).toBeVisible();
+      await expect(page.getByRole("heading", { name: "My Chats" })).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: "Account Settings" })).toHaveCount(0);
+      expect(await firebaseSessionCookies(context)).toHaveLength(0);
+      expect(serverErrors, "5xx responses from the preview").toEqual([]);
+      await context.close();
+    });
+  }
+});
+
+test.describe("signed in", () => {
+  test.describe.configure({ mode: "serial" });
+
+  let context;
+  let page;
+  let serverErrors;
+
+  test.beforeAll(async ({ browser }) => {
+    context = await browser.newContext();
+    await context.addCookies([consentCookie()]);
+    page = await context.newPage();
+    serverErrors = watchServerErrors(page);
+  });
+
+  test.afterEach(() => {
+    expect(serverErrors, "5xx responses from the preview").toEqual([]);
+  });
+
+  test.afterAll(async () => {
+    await context?.close();
+  });
+
+  test("signs in through the login form, returns to next=/settings, and the server sets the HttpOnly session cookie", async () => {
+    await page.goto(`${base}/login?next=${encodeURIComponent("/settings")}`);
+    await page.locator("#auth-email").fill(email);
+    await page.locator("#auth-password").fill(password);
+    await page.locator('form button[type="submit"]').click();
+
+    const authError = page.locator("#auth-error");
+    const settingsHeading = page.getByRole("heading", { name: "Account Settings" });
+    await expect(authError.or(settingsHeading)).toBeVisible({ timeout: 45_000 });
+    if (await authError.isVisible()) throw new Error(`login form showed an error: ${await authError.textContent()}`);
+    expect(new URL(page.url()).pathname).toBe("/settings");
+    // establishSession sets this cookie only after the Admin SDK verifies the ID token.
+    await expect.poll(async () => (await firebaseSessionCookies(context)).length, { timeout: 15_000 }).toBe(1);
+  });
+
+  test("/settings shows the account's credits, payment history and sign-out", async () => {
+    await expect(page.getByRole("heading", { name: "Account Settings" })).toBeVisible({ timeout: 20_000 });
+    // Rendered only after ensureProfile (verifyAuth) succeeds and the Firestore profile loads.
+    await expect(page.getByText(/^[\d,]+ of [\d,]+ credits left/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("progressbar", { name: "Credits remaining" })).toBeVisible();
+    // Payment history resolves from Firestore under the user's rules (rows or the empty message).
+    const history = page.getByRole("region", { name: "Payment history", exact: true });
+    await expect(history).toBeVisible({ timeout: 30_000 });
+    await expect(history.locator("tbody tr").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sign Out" })).toBeVisible();
+    await expect(page.getByText("Failed to load profile")).toHaveCount(0);
+  });
+
+  test("/chat on a fresh page load restores the session and shows My Chats and the prompt box", async () => {
+    await page.goto(base + "/chat");
+    await expect(page.getByRole("heading", { name: "My Chats" })).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator("#chat-prompt")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Start new chat" })).toBeVisible();
+    // The chat list leaves its spinner only after the user's chats load from Firestore.
+    await expect(page.getByText("Preparing your content…")).toHaveCount(0, { timeout: 30_000 });
+    await expect(page.getByText("Failed to load chats")).toHaveCount(0);
+    expect(new URL(page.url()).pathname).toBe("/chat");
+    await expect(page.locator("#auth-email")).toHaveCount(0);
+  });
+
+  test("signed-in visit to /login is sent on to /chat", async () => {
+    await page.goto(base + "/login");
+    await page.waitForURL((url) => url.pathname === "/chat", { timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: "My Chats" })).toBeVisible({ timeout: 30_000 });
+  });
+
+  test("Sign out clears the session cookie and /chat is blocked again", async () => {
+    await page.goto(base + "/settings");
+    await page.getByRole("button", { name: "Sign Out" }).click();
+    await page.waitForURL((url) => url.pathname === "/", { timeout: 30_000 });
+    await expect.poll(async () => (await firebaseSessionCookies(context)).length, { timeout: 15_000 }).toBe(0);
+
+    await page.goto(base + "/chat");
+    await page.waitForURL((url) => url.pathname === "/login", { timeout: 30_000 });
+    expect(new URL(page.url()).searchParams.get("next")).toBe("/chat");
+    await expect(page.getByRole("heading", { name: "My Chats" })).toHaveCount(0);
+  });
 });

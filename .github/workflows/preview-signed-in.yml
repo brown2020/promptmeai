@@ -1,8 +1,9 @@
 name: Preview signed-in UI
 
-# Pre-main gate for apps with no signed-in server routes: signs in through the
-# real login form on this commit's Vercel preview and checks the user is still
-# signed in after a reload. Never skips.
+# Pre-main gate: on this commit's Vercel preview, checks signed-out visitors are
+# sent to /login, signs in through the real login form, checks signed-in-only
+# content on /settings and /chat, then signs out. The status counts passed
+# Playwright tests; any failure, skip, flake, 5xx or missing secret fails it.
 
 on:
   push:
@@ -63,17 +64,27 @@ jobs:
           PREVIEW_URL: ${{ steps.preview.outputs.url }}
           E2E_EMAIL: ${{ secrets.E2E_EMAIL }}
           E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
-          E2E_SITE_PASSWORD: ${{ secrets.E2E_SITE_PASSWORD }}
         run: |
           set -euo pipefail
+          echo "result=failure" >> "$GITHUB_OUTPUT"; echo "signed_in=0" >> "$GITHUB_OUTPUT"
+          for k in E2E_EMAIL E2E_PASSWORD; do
+            v="${!k:-}"; [ -n "${v//[[:space:]]/}" ] || { echo "Missing required secret $k" >&2; exit 1; }
+          done
           # Playwright is installed outside the app so the app's lockfile is untouched.
           mkdir -p /tmp/pw && cp -r e2e-preview /tmp/pw/ && cd /tmp/pw
           npm init -y > /dev/null && npm i --no-audit --no-fund @playwright/test@1.65.2 > /dev/null
           npx playwright install --with-deps chromium > /dev/null
-          if npx playwright test -c e2e-preview/playwright.config.mjs; then
-            echo "result=success" >> "$GITHUB_OUTPUT"; echo "signed_in=1" >> "$GITHUB_OUTPUT"
+          status=0
+          npx playwright test -c e2e-preview/playwright.config.mjs || status=$?
+          results=e2e-preview/results.json
+          [ -s "$results" ] || { echo "No Playwright results file" >&2; exit 1; }
+          passed=$(jq '.stats.expected // 0' "$results")
+          bad=$(jq '(.stats.unexpected // 0) + (.stats.flaky // 0) + (.stats.skipped // 0)' "$results")
+          echo "Playwright: $passed passed, $bad failed/flaky/skipped"
+          if [ "$status" -eq 0 ] && [ "$bad" -eq 0 ] && [ "$passed" -gt 0 ]; then
+            echo "result=success" >> "$GITHUB_OUTPUT"; echo "signed_in=$passed" >> "$GITHUB_OUTPUT"
           else
-            echo "result=failure" >> "$GITHUB_OUTPUT"; echo "signed_in=0" >> "$GITHUB_OUTPUT"; exit 1
+            exit 1
           fi
       - name: Record the gate result on this commit
         if: always()
