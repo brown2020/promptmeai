@@ -181,7 +181,9 @@ export function AuthPageForm({ mode }: Props) {
   const [resetSent, setResetSent] = useState(false);
   const errorField = useFocusErrorField(error);
 
-  const finishSignedIn = async () => {
+  // Read before sign-in: once Firebase reports the user, AuthGate replaces
+  // /login?next=… with the destination, and the query string is gone.
+  const finishSignedIn = async (destination: string) => {
     await withTimeout(settleSessionCookie(), SESSION_TIMEOUT_MS, "Session sync");
     const u = auth.currentUser!;
     setAuthDetails({
@@ -194,7 +196,7 @@ export function AuthPageForm({ mode }: Props) {
       authPending: false,
     });
     storeAuthInfo(u.email || email);
-    router.replace(returnPathFrom(window.location.search));
+    router.replace(destination);
   };
 
   const runAuth = async (action: () => Promise<void>) => {
@@ -248,6 +250,7 @@ export function AuthPageForm({ mode }: Props) {
       return;
     }
 
+    const destination = returnPathFrom(window.location.search);
     void runAuth(async () => {
       if (mode === "signup") {
         const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
@@ -255,7 +258,7 @@ export function AuthPageForm({ mode }: Props) {
       } else {
         await signInWithEmailAndPassword(auth, email.trim(), password);
       }
-      await finishSignedIn();
+      await finishSignedIn(destination);
     });
   };
 
@@ -264,9 +267,10 @@ export function AuthPageForm({ mode }: Props) {
       setError("Please accept the terms and privacy policy.");
       return;
     }
+    const destination = returnPathFrom(window.location.search);
     void runAuth(async () => {
       await signInWithPopup(auth, new GoogleAuthProvider());
-      await finishSignedIn();
+      await finishSignedIn(destination);
     });
   };
 
